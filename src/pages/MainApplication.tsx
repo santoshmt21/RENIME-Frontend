@@ -8,6 +8,10 @@ import { LiveExploreGrid, type ExploreAnime } from './LiveExplore';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { LiveAnimeDetails, LiveTitleResults } from './LiveCatalog';
 import { ArtworkProvider, useArtwork, LiveAnimeRow } from './LiveHomepage';
+import {
+  getSpotlightImage,
+  getLocalSpotlightImage,
+} from '../config/media';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Search, Sparkles, Compass, BookMarked, MessageSquare, Cpu, User, Info,
@@ -929,6 +933,18 @@ function ApplicationShell() {
   const spotlightLiveId = (id: number | null) =>
     id ?? undefined;
   const [heroIndex, setHeroIndex] = useState<number>(0);
+  useEffect(() => {
+    const currentSlide = heroSlides[heroIndex];
+
+    const nextSlide =
+      heroSlides[(heroIndex + 1) % heroSlides.length];
+
+    const currentImage = new Image();
+    currentImage.src = getSpotlightImage(currentSlide.image);
+
+    const nextImage = new Image();
+    nextImage.src = getSpotlightImage(nextSlide.image);
+  }, [heroIndex, heroSlides]);
   const [heroSearchQuery, setHeroSearchQuery] = useState<string>('');
 
   // Reference-Inspired Interactive Showcase States
@@ -1350,7 +1366,7 @@ function ApplicationShell() {
               {/* Atmospheric Dynamic Backdrop */}
               <div
                 style={{
-                  backgroundImage: `url("${import.meta.env.BASE_URL}hero/${currentHero.image}")`,
+                  backgroundImage: `url("${getSpotlightImage(currentHero.image)}"), url("${getLocalSpotlightImage(currentHero.image)}")`,
                   backgroundSize: 'cover',
                   backgroundPosition: 'center',
                   backgroundRepeat: 'no-repeat',

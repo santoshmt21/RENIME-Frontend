@@ -1,3 +1,4 @@
+import { INTRO_VIDEO, LOCAL_INTRO_VIDEO } from '../config/media';
 import { useState } from 'react';
 import { ArrowRight, Pause, Play } from 'lucide-react';
 import { useRef } from 'react';
@@ -11,9 +12,36 @@ export default function OpeningPage({ onExplore }: { onExplore: () => void }) {
   const [failed, setFailed] = useState(false);
   return (
     <main className="renime-opening">
-      {!failed && <video ref={video} className="opening-video" autoPlay={!reduced} muted loop playsInline preload="metadata" aria-hidden="true" onError={() => setFailed(true)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}>
-        <source src={`${import.meta.env.BASE_URL}videos/renime-intro.mp4`} type="video/mp4" />
-      </video>}
+      {!failed && (
+        <video
+          ref={video}
+          className="opening-video"
+          src={INTRO_VIDEO}
+          autoPlay={!reduced}
+          muted
+          loop
+          playsInline
+          preload={reduced ? "none" : "auto"}
+          aria-hidden="true"
+          onError={(event) => {
+            const element = event.currentTarget;
+
+            if (!element.dataset.fallback) {
+              element.dataset.fallback = "true";
+              element.src = LOCAL_INTRO_VIDEO;
+              element.load();
+
+              if (!reduced) {
+                void element.play().catch(() => {});
+              }
+            } else {
+              setFailed(true);
+            }
+          }}
+          onPlay={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
+        />
+      )}
       <div className="opening-overlay" />
       <div className="opening-content">
         <p className="opening-kicker">THE NEXT GENERATION OF ANIME DISCOVERY</p>
