@@ -6,6 +6,7 @@ export type WatchStatus =
   | "dropped";
 
 export type SearchMode = "fast" | "balanced" | "deep";
+export type UserRole = "user" | "admin";
 
 export interface Anime {
   id: number;
@@ -50,6 +51,7 @@ export interface User {
   id: number;
   username: string;
   email: string;
+  role?: UserRole;
   created_at?: string;
 }
 

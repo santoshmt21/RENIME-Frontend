@@ -5,7 +5,7 @@ import axios from 'axios';
 interface Anime {
   id: number; title: string; original_title?: string; japanese_title?: string | null;
   poster_url?: string | null; banner_url?: string | null; year?: number | null;
-  type?: string; episodes?: number | null; score?: number | null; rating_count?: number | null;
+  type?: string | null; episodes?: number | null; score?: number | null; rating_count?: number | null;
   genres?: string[]; synopsis?: string | null; studios?: string[]; producers?: string[];
   themes?: string[]; source_material?: string | null; content_rating?: string | null;
   related_anime?: Anime[]; matched_genres?: string[]; matched_themes?: string[];

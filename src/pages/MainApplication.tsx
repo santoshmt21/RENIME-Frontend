@@ -3,15 +3,13 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import LiveForYou from './LiveForYou';
 import { useLiveLibrary, LiveLibrary, LibraryControls } from './LiveLibrary';
-import { animeAPI, searchAPI } from '../services/api';
+import { animeAPI, getErrorMessage, searchAPI } from '../services/api';
 import { LiveExploreGrid, type ExploreAnime } from './LiveExplore';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { LiveAnimeDetails, LiveTitleResults } from './LiveCatalog';
 import { ArtworkProvider, useArtwork, LiveAnimeRow } from './LiveHomepage';
-import {
-  getSpotlightImage,
-  getLocalSpotlightImage,
-} from '../config/media';
+import { cmsService, type SpotlightItem, type SiteSettings } from '../services/cms.service';
+import { getSpotlightImage } from '../config/media';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Search, Sparkles, Compass, BookMarked, MessageSquare, Cpu, User, Info,
@@ -90,6 +88,65 @@ interface AnimeRecord {
   semanticTags: string[];
   similarIds: number[];
   modelBreakdown: ModelContribution;
+}
+
+interface SpotlightHero {
+  id: number | null;
+  animeId: number | null;
+  title: string;
+  originalTitle: string;
+  score: number | null;
+  scoreSource: string | null;
+  year: number | null;
+  contentType: SpotlightItem['content_type'];
+  episodes: number | null;
+  studios: string[];
+  genres: string[];
+  themes: string[];
+  synopsis: string;
+  imageUrl: string;
+  externalUrl: string | null;
+  customMetadata: Record<string, unknown>;
+}
+
+function toSpotlightHero(item: SpotlightItem): SpotlightHero {
+  const metadata = item.custom_metadata ?? {};
+  const anime = item.anime ?? null;
+  const metadataYear =
+    typeof metadata.year === 'number'
+      ? metadata.year
+      : typeof metadata.year === 'string' && metadata.year.trim()
+        ? Number(metadata.year)
+        : Number.NaN;
+  return {
+    id: item.id,
+    animeId: item.anime_id,
+    title: item.title,
+    originalTitle:
+      (typeof metadata.original_title === 'string' && metadata.original_title)
+      || anime?.original_title
+      || anime?.title
+      || item.title,
+    score: item.score !== undefined ? item.score : anime?.score ?? null,
+    scoreSource:
+      item.score_source !== undefined
+        ? item.score_source
+        : anime?.score_source ?? null,
+    year:
+      item.year
+      ?? (Number.isInteger(metadataYear) ? metadataYear : null)
+      ?? anime?.year
+      ?? null,
+    contentType: item.content_type,
+    episodes: item.episodes ?? anime?.episodes ?? null,
+    studios: item.studios ?? anime?.studios ?? [],
+    genres: item.genres ?? anime?.genres ?? [],
+    themes: [],
+    synopsis: item.description ?? anime?.synopsis ?? '',
+    imageUrl: item.image_url,
+    externalUrl: item.external_url,
+    customMetadata: metadata,
+  };
 }
 
 interface LibraryEntry {
@@ -793,13 +850,18 @@ function ApplicationShell() {
   // Live authentication; library remains a local preview until synchronization.
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authReady, setAuthReady] = useState(false);
-  const [userProfile, setUserProfile] = useState({username: '', email: '', memberSince: '', role: 'Member'});
+  const [userProfile, setUserProfile] = useState<{
+    username: string;
+    email: string;
+    memberSince: string;
+    role: 'user' | 'admin';
+  }>({username: '', email: '', memberSince: '', role: 'user'});
   const [library, setLibrary] = useState<Record<number, LibraryEntry>>({});
   const [sessionError, setSessionError] = useState('');
   const [token, setToken] = useState(() => sessionStorage.getItem('renime_access_token') || '');
   const logout = () => {
-    sessionStorage.removeItem('renime_access_token'); setToken(''); setIsAuthenticated(false);
-    setUserProfile({username:'',email:'',memberSince:'',role:'Member'}); setLibrary({}); setAiMode('general');
+    sessionStorage.removeItem('renime_access_token'); localStorage.removeItem('renime_access_token'); localStorage.removeItem('renime_user'); setToken(''); setIsAuthenticated(false);
+    setUserProfile({username:'',email:'',memberSince:'',role:'user'}); setLibrary({}); setAiMode('general');
     chatRequest.current?.abort(); chatRequest.current=null; setIsAiThinking(false); setChatMessages([]); setAuthPassword(''); setAuthReady(true);
   };
   useEffect(() => {
@@ -811,7 +873,7 @@ function ApplicationShell() {
         if (r.status === 401 || r.status === 403) { if(active) logout(); return; }
         if (!r.ok) throw new Error('Unable to verify session. Refresh to retry.');
         const u = await r.json();
-        if(active) { setUserProfile({username:u.username,email:u.email,memberSince:u.created_at?.slice(0,10) || 'Not available',role:'Member'}); setIsAuthenticated(true); }
+        if(active) { setUserProfile({username:u.username,email:u.email,memberSince:u.created_at?.slice(0,10) || 'Not available',role:u.role === 'admin' ? 'admin' : 'user'}); setIsAuthenticated(true); }
       }).catch(() => {if(active) {setIsAuthenticated(false);setSessionError('Unable to verify session. Refresh to retry.');}})
       .finally(() => {if(active) setAuthReady(true);});
     return () => {active=false;};
@@ -840,7 +902,7 @@ function ApplicationShell() {
   }, [authReady,isAuthenticated,protectedPage,pathname,sessionError,navigate]);
 
   // Homepage Hero Carousel State
-  const heroSlides = useMemo(() => [
+  const fallbackSlides = useMemo(() => [
     {
       ...SAMPLE_ANIME_CATALOG.find(a => a.id === 1535)!,
       id: 6756,
@@ -930,20 +992,103 @@ function ApplicationShell() {
       image: 'one-piece.jpg',
     },
   ], []);
-  const spotlightLiveId = (id: number | null) =>
-    id ?? undefined;
+  const fallbackHeroSlides = useMemo<SpotlightHero[]>(
+    () => fallbackSlides.map((slide) => ({
+      id: slide.id,
+      animeId: slide.id,
+      title: slide.title,
+      originalTitle: slide.originalTitle,
+      score: slide.score,
+      scoreSource: slide.scoreSource,
+      year: slide.year,
+      contentType: slide.type === 'Manga'
+        ? 'manga'
+        : slide.type === 'Movie' ? 'movie' : 'anime',
+      episodes: slide.episodes,
+      studios: slide.studios,
+      genres: slide.genres,
+      themes: slide.themes,
+      synopsis: slide.synopsis,
+      imageUrl: getSpotlightImage(slide.image),
+      externalUrl: slide.id === null ? 'https://www.viz.com/vagabond' : null,
+      customMetadata: {},
+    })),
+    [fallbackSlides],
+  );
+  const [spotlightItems, setSpotlightItems] = useState<SpotlightItem[]>([]);
+  const [spotlightState, setSpotlightState] =
+    useState<'loading' | 'ready' | 'error'>('loading');
+  const [spotlightError, setSpotlightError] = useState('');
+  const [spotlightRetry, setSpotlightRetry] = useState(0);
+  const [spotlightIntervalMs, setSpotlightIntervalMs] = useState(7000);
+  const [spotlightSettingsError, setSpotlightSettingsError] = useState('');
   const [heroIndex, setHeroIndex] = useState<number>(0);
+  const heroSlides = useMemo(
+    () => spotlightState === 'error'
+      ? fallbackHeroSlides
+      : spotlightItems.map(toSpotlightHero),
+    [fallbackHeroSlides, spotlightItems, spotlightState],
+  );
+
   useEffect(() => {
-    const currentSlide = heroSlides[heroIndex];
+    let active = true;
+    setSpotlightState('loading');
+    setSpotlightError('');
+    cmsService.getPublicSpotlight().then((response) => {
+      if (!active) return;
+      setSpotlightItems(response.items);
+      setSpotlightState('ready');
+    }).catch((error: unknown) => {
+      if (!active) return;
+      setSpotlightError(getErrorMessage(error));
+      setSpotlightState('error');
+    });
 
-    const nextSlide =
-      heroSlides[(heroIndex + 1) % heroSlides.length];
+    return () => {
+      active = false;
+    };
+  }, [spotlightRetry]);
 
+  useEffect(() => {
+    let active = true;
+    cmsService.getPublicSiteSettings().then((settings: SiteSettings) => {
+      const interval = settings.spotlight_interval_ms;
+      if (active) setSpotlightSettingsError('');
+      if (
+        active
+        && typeof interval === 'number'
+        && interval >= 3000
+        && interval <= 30000
+      ) {
+        setSpotlightIntervalMs(interval);
+      }
+    }).catch((error: unknown) => {
+      if (active) {
+        setSpotlightIntervalMs(7000);
+        setSpotlightSettingsError(getErrorMessage(error));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setHeroIndex((current) =>
+      heroSlides.length === 0 ? 0 : Math.min(current, heroSlides.length - 1),
+    );
+  }, [heroSlides.length]);
+
+  useEffect(() => {
+    if (heroSlides.length === 0) return;
+    const currentIndex = Math.min(heroIndex, heroSlides.length - 1);
+    const nextIndex = (currentIndex + 1) % heroSlides.length;
+    const currentSlide = heroSlides[currentIndex];
+    const nextSlide = heroSlides[nextIndex];
     const currentImage = new Image();
-    currentImage.src = getSpotlightImage(currentSlide.image);
-
+    currentImage.src = currentSlide.imageUrl;
     const nextImage = new Image();
-    nextImage.src = getSpotlightImage(nextSlide.image);
+    nextImage.src = nextSlide.imageUrl;
   }, [heroIndex, heroSlides]);
   const [heroSearchQuery, setHeroSearchQuery] = useState<string>('');
 
@@ -1004,12 +1149,12 @@ function ApplicationShell() {
 
   // Auto-advance hero carousel
   useEffect(() => {
-    if (activeRoute !== 'home') return;
+    if (activeRoute !== 'home' || heroSlides.length < 2) return;
     const timer = setInterval(() => {
       setHeroIndex((prev) => (prev + 1) % heroSlides.length);
-    }, 7500);
+    }, spotlightIntervalMs);
     return () => clearInterval(timer);
-  }, [activeRoute, heroSlides.length]);
+  }, [activeRoute, heroSlides.length, spotlightIntervalMs]);
 
   // Toast helper
   const notify = (msg: string) => {
@@ -1165,9 +1310,13 @@ function ApplicationShell() {
     { id: 'profile', label: 'Profile', icon: <User className="h-4 w-4" /> },
   ];
 
-  const currentHero = heroSlides[heroIndex];
-  const currentHeroLiveId = spotlightLiveId(currentHero.id);
-  const currentHeroWatchStatus = currentHeroLiveId === undefined ? null : liveLibrary.entries[currentHeroLiveId]?.watch_status;
+  const currentHero = heroSlides[Math.min(heroIndex, Math.max(0, heroSlides.length - 1))];
+  const currentHeroAnimeId = currentHero?.contentType === 'manga'
+    ? null
+    : currentHero?.animeId ?? null;
+  const currentHeroWatchStatus = currentHeroAnimeId === null
+    ? null
+    : liveLibrary.entries[currentHeroAnimeId]?.watch_status;
   const currentHeroWatchLabel = currentHeroWatchStatus?.replaceAll('_', ' ').replace(/\b\w/g, c => c.toUpperCase());
   const selectedAnime = SAMPLE_ANIME_CATALOG.find((a) => a.id === selectedAnimeId) || SAMPLE_ANIME_CATALOG[0];
 
@@ -1258,6 +1407,17 @@ function ApplicationShell() {
               <Info className="h-3.5 w-3.5" />
               <span>About</span>
             </button>
+
+            {isAuthenticated && userProfile.role === 'admin' && (
+             <button
+               type="button"
+               onClick={() => navigate('/admin')}
+               className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold text-[#FF7B86] border border-[#EF233C]/30 hover:bg-[#EF233C]/10"
+             >
+               <Shield className="h-3.5 w-3.5" />
+               <span>Admin</span>
+             </button>
+            )}
 
             {/* Auth / Profile Pill */}
             {isAuthenticated ? (
@@ -1361,12 +1521,39 @@ function ApplicationShell() {
         )}
         {activeRoute === 'home' && (
           <div>
+            {spotlightState === 'loading' && (
+              <div
+                className="min-h-[65vh] animate-pulse bg-gradient-to-br from-[#14141C] via-[#08080C] to-[#1B1015]"
+                role="status"
+                aria-label="Loading Spotlight"
+              />
+            )}
+            {spotlightState === 'error' && (
+              <div className="mx-auto max-w-7xl px-4 pt-20 sm:px-6 lg:px-8">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-4 py-3 text-xs text-[#FDE68A]">
+                  <span>Showing saved Spotlight content. {spotlightError}</span>
+                  <button
+                    type="button"
+                    className="font-semibold underline underline-offset-2"
+                    onClick={() => setSpotlightRetry((value) => value + 1)}
+                  >
+                    Retry
+                  </button>
+                </div>
+              </div>
+            )}
+            {spotlightSettingsError && (
+              <p className="mx-auto max-w-7xl px-4 pt-3 text-xs text-[#FDE68A]" role="status">
+                Carousel settings unavailable; using the default interval. {spotlightSettingsError}
+              </p>
+            )}
             {/* Full-Bleed Cinematic Hero Carousel */}
+            {currentHero && (
             <section className="relative min-h-[82vh] flex items-end pt-24 pb-14 overflow-hidden">
               {/* Atmospheric Dynamic Backdrop */}
               <div
                 style={{
-                  backgroundImage: `url("${getSpotlightImage(currentHero.image)}"), url("${getLocalSpotlightImage(currentHero.image)}")`,
+                  backgroundImage: `url("${currentHero.imageUrl}")`,
                   backgroundSize: 'cover',
                   backgroundPosition: 'center',
                   backgroundRepeat: 'no-repeat',
@@ -1399,12 +1586,17 @@ function ApplicationShell() {
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#14141C]/90 border border-[#24242E] text-xs font-semibold text-[#F5F5F7] tabular-nums">
                         <Star className="h-3.5 w-3.5 text-[#EF233C] fill-[#EF233C]" />
                         {currentHero.score !== null
-                          ? `${currentHero.score.toFixed(2)} · ${currentHero.scoreSource}`
-                          : 'Manga Spotlight'}
+                          ? `${currentHero.score.toFixed(2)} · ${currentHero.scoreSource ?? 'Unrated source'}`
+                          : currentHero.contentType === 'manga' ? 'Manga Spotlight' : 'Not rated'}
                       </span>
                       <span className="text-xs text-[#A1A1AA] font-medium tabular-nums">
-                        {currentHero.year} · {currentHero.type}
-                        {currentHero.type === 'TV'
+                        {currentHero.year ?? 'Year unavailable'} · {
+                          currentHero.contentType === 'manga'
+                            ? 'Manga'
+                            : currentHero.contentType === 'movie' ? 'Movie' : 'Anime'
+                        }
+                        {currentHero.contentType === 'anime'
+                          && currentHero.episodes !== null
                           ? ` · ${currentHero.episodes} Episodes`
                           : ''}
                       </span>
@@ -1412,9 +1604,14 @@ function ApplicationShell() {
 
                     <div>
                       <p className="text-xs uppercase tracking-[0.22em] text-[#A1A1AA] mb-2">
-                        {currentHero.originalTitle} · {
-                          currentHero.type === 'Manga' ? 'Author' : 'Studio'
-                        } {currentHero.studios.join(', ')}
+                        {currentHero.originalTitle}
+                        {currentHero.contentType === 'manga'
+                          ? ` · Author ${typeof currentHero.customMetadata.author === 'string'
+                            ? currentHero.customMetadata.author
+                            : 'Not listed'}`
+                          : currentHero.studios.length > 0
+                            ? ` · Studio ${currentHero.studios.join(', ')}`
+                            : ''}
                       </p>
                       <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-[#F5F5F7] leading-[1.06]">
                         {currentHero.title}
@@ -1433,7 +1630,7 @@ function ApplicationShell() {
                     </div>
 
                     <p className="text-sm sm:text-base text-[#A1A1AA] max-w-2xl leading-relaxed line-clamp-2">
-                      {currentHero.synopsis}
+                      {currentHero.synopsis || `Discover ${currentHero.title}, a featured ${currentHero.contentType} selected for the RENIME Spotlight.`}
                     </p>
 
                     {/* Hero CTAs (Strictly Discovery & Watchlist — NO Play Buttons) */}
@@ -1441,16 +1638,19 @@ function ApplicationShell() {
                       <button
                         type="button"
                         onClick={() => {
-                          if (currentHeroLiveId !== undefined) {
-                            navigate(`/anime/${currentHeroLiveId}`);
-                          } else {
-                            window.open(
-                              'https://www.viz.com/vagabond',
-                              '_blank',
-                              'noopener,noreferrer'
-                            );
+                          if (currentHero.contentType === 'manga') {
+                            if (currentHero.externalUrl) {
+                              window.open(currentHero.externalUrl, '_blank', 'noopener,noreferrer');
+                            }
+                            return;
+                          }
+                          if (currentHero.animeId !== null) {
+                            navigate(`/anime/${currentHero.animeId}`);
                           }
                         }}
+                        disabled={currentHero.contentType === 'manga'
+                          ? !currentHero.externalUrl
+                          : currentHero.animeId === null}
                         className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-[#EF233C] hover:bg-[#FF4757] text-sm font-semibold text-white shadow-lg shadow-[#EF233C]/25 transition-colors"
                       >
                         <span>View Details</span>
@@ -1460,15 +1660,15 @@ function ApplicationShell() {
                       <button
                         type="button"
                         onClick={() => {
-                          if (currentHeroLiveId === undefined) return;
+                          if (currentHeroAnimeId === null) return;
 
                           void liveLibrary.mutate(
-                            currentHeroLiveId,
+                            currentHeroAnimeId,
                             'watchlist',
                             currentHeroWatchStatus ? null : 'plan_to_watch'
                           );
                         }}
-                        disabled={currentHeroLiveId === undefined}
+                        disabled={currentHeroAnimeId === null}
                         className={`inline-flex items-center gap-2 px-5 py-3.5 rounded-xl text-sm font-semibold border backdrop-blur-md transition-colors ${
                           currentHeroWatchStatus
                             ? 'bg-[#22C55E]/15 border-[#22C55E]/50 text-[#22C55E]'
@@ -1520,13 +1720,14 @@ function ApplicationShell() {
                         type="button"
                         aria-label="Previous featured anime"
                         onClick={() => setHeroIndex((prev) => (prev - 1 + heroSlides.length) % heroSlides.length)}
+                        disabled={heroSlides.length < 2}
                         className="p-2.5 rounded-xl bg-[#14141C] border border-[#24242E] hover:border-[#EF233C] text-[#F5F5F7]"
                       >
                         <ChevronLeft className="h-4 w-4" />
                       </button>
                       {heroSlides.map((slide, idx) => (
                         <button
-                          key={slide.id}
+                          key={`${slide.id ?? 'custom'}-${slide.title}`}
                           type="button"
                           aria-label={`Slide ${idx + 1}: ${slide.title}`}
                           onClick={() => setHeroIndex(idx)}
@@ -1539,6 +1740,7 @@ function ApplicationShell() {
                         type="button"
                         aria-label="Next featured anime"
                         onClick={() => setHeroIndex((prev) => (prev + 1) % heroSlides.length)}
+                        disabled={heroSlides.length < 2}
                         className="p-2.5 rounded-xl bg-[#14141C] border border-[#24242E] hover:border-[#EF233C] text-[#F5F5F7]"
                       >
                         <ChevronRight className="h-4 w-4" />
@@ -1548,6 +1750,7 @@ function ApplicationShell() {
                 </div>
               </div>
             </section>
+            )}
 
             {/* AI-Powered Discovery Search Bar */}
             <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-4 relative z-20">
@@ -3097,7 +3300,7 @@ function ApplicationShell() {
                         </span>
                       </div>
                       <p className="text-xs text-[#A1A1AA] mt-0.5">
-                        {userProfile.email} · {userProfile.role} · Joined {userProfile.memberSince}
+                        {userProfile.email} · {userProfile.role === 'admin' ? 'Administrator' : 'Member'} · Joined {userProfile.memberSince}
                       </p>
                     </div>
                   </div>
@@ -3250,10 +3453,10 @@ function ApplicationShell() {
                     const data = await r.json();
                     if (!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : Array.isArray(data.detail) ? data.detail.map((x: {msg:string})=>x.msg).join('; ') : 'Authentication failed.');
                     if (!data.access_token) throw new Error('Missing access token');
-                    sessionStorage.setItem('renime_access_token',data.access_token);
+                    sessionStorage.setItem('renime_access_token',data.access_token); localStorage.removeItem('renime_access_token'); localStorage.removeItem('renime_user');
                     setAuthReady(false); setToken(data.access_token); setAuthPassword(''); setLibrary({});
                     const from = location.state?.from;
-                    navigate(['/for-you','/library','/profile'].includes(from) ? from : '/profile',{replace:true});
+                    navigate(['/for-you','/library','/profile','/admin'].includes(from) ? from : '/profile',{replace:true});
                   } catch (err) {setAuthError(err instanceof Error ? err.message : 'Unable to connect to backend');}
                   finally {setAuthLoading(false);}
                 }}

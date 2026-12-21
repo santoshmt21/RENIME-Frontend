@@ -13,7 +13,9 @@ export const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+  const token =
+    sessionStorage.getItem(TOKEN_STORAGE_KEY) ||
+    localStorage.getItem(TOKEN_STORAGE_KEY);
 
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
@@ -50,7 +52,7 @@ export const animeAPI = {
     (await api.get('/anime', { params })).data,
 
   search: async (query: string, limit = 10) =>
-    (await api.get('/anime/search', {
+    (await api.get<import('../types').AnimePage>('/anime/search', {
       params: { q: query, limit },
     })).data,
 
