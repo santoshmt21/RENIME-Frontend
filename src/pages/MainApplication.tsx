@@ -837,12 +837,70 @@ function ApplicationShell() {
 
   // Homepage Hero Carousel State
   const heroSlides = useMemo(() => [
-    ...SAMPLE_ANIME_CATALOG.slice(0, 5),
+    {
+      ...SAMPLE_ANIME_CATALOG.find(a => a.id === 1535)!,
+      id: 6756,
+      image: 'death-note.jpg',
+      scoreSource: 'MAL',
+    },
+    {
+      ...SAMPLE_ANIME_CATALOG.find(a => a.id === 28851)!,
+      id: 18254,
+      score: 8.94,
+      image: 'silent-voice.jpg',
+      scoreSource: 'MAL',
+    },
+    {
+      id: 11827,
+      title: 'Hajime no Ippo',
+      originalTitle: 'Fighting Spirit',
+      score: 8.76,
+      scoreSource: 'MAL',
+      year: 2000,
+      type: 'TV',
+      episodes: 75,
+      studios: ['Madhouse'],
+      genres: ['Sports', 'Action', 'Drama'],
+      themes: ['Boxing', 'Determination'],
+      synopsis: 'A timid high school student discovers boxing and embarks on a journey of discipline, courage, friendship and self-discovery as he strives to become a professional boxer.',
+      image: 'hajime-no-ippo.jpg',
+    },
+    {
+      id: 15796,
+      title: 'Jujutsu Kaisen 0',
+      originalTitle: 'Jujutsu Kaisen 0 Movie',
+      score: 8.48,
+      scoreSource: 'MAL',
+      year: 2021,
+      type: 'Movie',
+      episodes: 1,
+      studios: ['MAPPA'],
+      genres: ['Action', 'Fantasy', 'Supernatural'],
+      themes: ['Curses', 'Dark Fantasy'],
+      synopsis: 'Haunted by a powerful curse connected to his childhood friend, Yuta Okkotsu enters Jujutsu High to learn how to control his extraordinary powers.',
+      image: 'jujutsu-kaisen-0.jpg',
+    },
+    {
+      id: null,
+      title: 'Vagabond',
+      originalTitle: 'バガボンド',
+      score: null,
+      scoreSource: null,
+      year: 1998,
+      type: 'Manga',
+      episodes: 0,
+      studios: ['Takehiko Inoue'],
+      genres: ['Action', 'Adventure', 'Drama'],
+      themes: ['Samurai', 'Philosophy'],
+      synopsis: 'Follow Miyamoto Musashi on an extraordinary journey through feudal Japan as he searches for the true meaning of strength, mastery and life itself.',
+      image: 'vagabond.jpg',
+    },
     {
       id: 33138,
       title: 'Spider-Man: Across the Spider-Verse',
       originalTitle: 'Spider-Man: Across the Spider-Verse',
       score: 8.343,
+      scoreSource: 'TMDB',
       year: 2023,
       type: 'Movie',
       episodes: 1,
@@ -850,9 +908,26 @@ function ApplicationShell() {
       genres: ['Action', 'Adventure', 'Sci-Fi'],
       themes: ['Superheroes', 'Multiverse'],
       synopsis: 'Miles Morales journeys across the multiverse, encountering a team of Spider-People and facing a choice about what it means to be a hero.',
+      image: 'spider-verse.jpg',
+    },
+    {
+      id: 25735,
+      title: 'One Piece',
+      originalTitle: 'ONE PIECE',
+      score: 8.69,
+      scoreSource: 'MAL',
+      year: 1999,
+      type: 'TV',
+      episodes: 1168,
+      studios: ['Toei Animation'],
+      genres: ['Action', 'Adventure', 'Fantasy'],
+      themes: ['Pirates', 'Friendship'],
+      synopsis: 'Monkey D. Luffy and the Straw Hat Pirates embark on a legendary adventure across the seas in search of the mysterious treasure known as the One Piece.',
+      image: 'one-piece.jpg',
     },
   ], []);
-  const spotlightLiveId = (id: number) => id === 33138 ? id : liveId(id);
+  const spotlightLiveId = (id: number | null) =>
+    id ?? undefined;
   const [heroIndex, setHeroIndex] = useState<number>(0);
   const [heroSearchQuery, setHeroSearchQuery] = useState<string>('');
 
@@ -1275,7 +1350,7 @@ function ApplicationShell() {
               {/* Atmospheric Dynamic Backdrop */}
               <div
                 style={{
-                  backgroundImage: `url("${import.meta.env.BASE_URL}hero/${['steins-gate', 'death-note', 'frieren', 'code-geass', 'your-name', 'spider-verse'][heroIndex]}.jpg")`,
+                  backgroundImage: `url("${import.meta.env.BASE_URL}hero/${currentHero.image}")`,
                   backgroundSize: 'cover',
                   backgroundPosition: 'center',
                   backgroundRepeat: 'no-repeat',
@@ -1307,16 +1382,23 @@ function ApplicationShell() {
                       </span>
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#14141C]/90 border border-[#24242E] text-xs font-semibold text-[#F5F5F7] tabular-nums">
                         <Star className="h-3.5 w-3.5 text-[#EF233C] fill-[#EF233C]" />
-                        {currentHero.score.toFixed(2)}{currentHero.id === 33138 ? " · TMDB" : ""}
+                        {currentHero.score !== null
+                          ? `${currentHero.score.toFixed(2)} · ${currentHero.scoreSource}`
+                          : 'Manga Spotlight'}
                       </span>
                       <span className="text-xs text-[#A1A1AA] font-medium tabular-nums">
-                        {currentHero.year} · {currentHero.type}{currentHero.type === "Movie" ? "" : ` · ${currentHero.episodes} Episodes`}
+                        {currentHero.year} · {currentHero.type}
+                        {currentHero.type === 'TV'
+                          ? ` · ${currentHero.episodes} Episodes`
+                          : ''}
                       </span>
                     </div>
 
                     <div>
                       <p className="text-xs uppercase tracking-[0.22em] text-[#A1A1AA] mb-2">
-                        {currentHero.originalTitle} · Studio {currentHero.studios.join(', ')}
+                        {currentHero.originalTitle} · {
+                          currentHero.type === 'Manga' ? 'Author' : 'Studio'
+                        } {currentHero.studios.join(', ')}
                       </p>
                       <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-[#F5F5F7] leading-[1.06]">
                         {currentHero.title}
@@ -1342,7 +1424,17 @@ function ApplicationShell() {
                     <div className="flex flex-wrap items-center gap-3 pt-1">
                       <button
                         type="button"
-                        onClick={() => currentHeroLiveId === undefined ? navigateTo('details', currentHero.id) : navigate(`/anime/${currentHeroLiveId}`)}
+                        onClick={() => {
+                          if (currentHeroLiveId !== undefined) {
+                            navigate(`/anime/${currentHeroLiveId}`);
+                          } else {
+                            window.open(
+                              'https://www.viz.com/vagabond',
+                              '_blank',
+                              'noopener,noreferrer'
+                            );
+                          }
+                        }}
                         className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-[#EF233C] hover:bg-[#FF4757] text-sm font-semibold text-white shadow-lg shadow-[#EF233C]/25 transition-colors"
                       >
                         <span>View Details</span>
@@ -1352,10 +1444,15 @@ function ApplicationShell() {
                       <button
                         type="button"
                         onClick={() => {
-                          if (!isAuthenticated) { navigate('/login'); return; }
-                          if (currentHeroLiveId === undefined) { toggleWatchlist(currentHero.id); return; }
-                          void liveLibrary.mutate(currentHeroLiveId, 'watchlist', currentHeroWatchStatus ? null : 'plan_to_watch');
+                          if (currentHeroLiveId === undefined) return;
+
+                          void liveLibrary.mutate(
+                            currentHeroLiveId,
+                            'watchlist',
+                            currentHeroWatchStatus ? null : 'plan_to_watch'
+                          );
                         }}
+                        disabled={currentHeroLiveId === undefined}
                         className={`inline-flex items-center gap-2 px-5 py-3.5 rounded-xl text-sm font-semibold border backdrop-blur-md transition-colors ${
                           currentHeroWatchStatus
                             ? 'bg-[#22C55E]/15 border-[#22C55E]/50 text-[#22C55E]'
