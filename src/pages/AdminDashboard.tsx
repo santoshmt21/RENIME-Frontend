@@ -3,16 +3,22 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Activity,
   Check,
+  Database,
+  FileSearch,
+  FileUp,
   ImagePlus,
   LayoutDashboard,
   LoaderCircle,
   LogOut,
   Plus,
+  RefreshCcw,
   Save,
   Search,
   Settings,
   ShieldCheck,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -27,8 +33,23 @@ import {
   type SpotlightPayload,
 } from "../services/cms.service";
 import type { Anime } from "../types";
+import { ActivityLogs } from "./admin/ActivityLogs";
+import { AIIndexManagement } from "./admin/AIIndexManagement";
+import { AnimeManagement } from "./admin/AnimeManagement";
+import { AutomaticUpdates } from "./admin/AutomaticUpdates";
+import { BulkImport } from "./admin/BulkImport";
+import { MetadataImport } from "./admin/MetadataImport";
 
-type DashboardSection = "overview" | "spotlight" | "settings";
+type DashboardSection =
+  | "overview"
+  | "anime"
+  | "metadata"
+  | "indexing"
+  | "bulk"
+  | "sync"
+  | "activity"
+  | "spotlight"
+  | "settings";
 type AccessState = "checking" | "allowed" | "denied" | "error";
 type SpotlightFormEntry = Pick<
   SpotlightItem,
@@ -773,6 +794,12 @@ export function AdminDashboard() {
     icon: typeof LayoutDashboard;
   }[] = [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
+    { id: "anime", label: "Anime management", icon: Database },
+    { id: "metadata", label: "Metadata import", icon: FileSearch },
+    { id: "indexing", label: "AI index management", icon: Sparkles },
+    { id: "bulk", label: "Bulk import", icon: FileUp },
+    { id: "sync", label: "Automatic updates", icon: RefreshCcw },
+    { id: "activity", label: "Activity logs", icon: Activity },
     { id: "spotlight", label: "Spotlight", icon: ImagePlus },
     { id: "settings", label: "Site settings", icon: Settings },
   ];
@@ -1171,6 +1198,25 @@ export function AdminDashboard() {
                 </form>
               )}
             </section>
+          )}
+
+          {section === "anime" && (
+            <AnimeManagement onUnauthorized={navigateToLogin} />
+          )}
+          {section === "metadata" && (
+            <MetadataImport onUnauthorized={navigateToLogin} />
+          )}
+          {section === "indexing" && (
+            <AIIndexManagement onUnauthorized={navigateToLogin} />
+          )}
+          {section === "bulk" && (
+            <BulkImport onUnauthorized={navigateToLogin} />
+          )}
+          {section === "sync" && (
+            <AutomaticUpdates onUnauthorized={navigateToLogin} />
+          )}
+          {section === "activity" && (
+            <ActivityLogs onUnauthorized={navigateToLogin} />
           )}
         </div>
       </main>
